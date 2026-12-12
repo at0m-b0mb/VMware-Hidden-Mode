@@ -10,6 +10,16 @@
 
 $ErrorActionPreference = "SilentlyContinue"
 
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+    Write-Host "`n  [X] This script must be run as Administrator." -ForegroundColor Red
+    Write-Host "      Right-click PowerShell -> 'Run as administrator', then re-run.`n" -ForegroundColor Yellow
+    exit 1
+}
+
+$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+
 function Write-Step { param($m) Write-Host "`n  [$([char]9658)] $m" -ForegroundColor Cyan }
 function Write-Ok   { param($m) Write-Host "    [+] $m" -ForegroundColor Green }
 function Write-Skip { param($m) Write-Host "    [-] $m" -ForegroundColor DarkGray }
@@ -299,11 +309,14 @@ if (Test-Path $nicClass) {
         }
     }
 }
+$nicIdx = 0
 Get-NetAdapter -ErrorAction SilentlyContinue |
     Where-Object { $_.InterfaceDescription -imatch "VMware|VMXNET" } |
     ForEach-Object {
-        Rename-NetAdapter -Name $_.Name -NewName "Ethernet" -ErrorAction SilentlyContinue
-        Write-Ok "Renamed adapter: '$($_.Name)'  →  Ethernet"
+        $newName = if ($nicIdx -eq 0) { "Ethernet" } else { "Ethernet $($nicIdx + 1)" }
+        Rename-NetAdapter -Name $_.Name -NewName $newName -ErrorAction SilentlyContinue
+        Write-Ok "Renamed adapter: '$($_.Name)'  →  $newName"
+        $nicIdx++
     }
 
 
@@ -487,11 +500,13 @@ Get-ScheduledTask -ErrorAction SilentlyContinue |
 Write-Step "Event logs — clearing VMware-tagged entries"
 
 foreach ($logName in @("System","Application","Setup")) {
-    $vmEvts = Get-WinEvent -LogName $logName -ErrorAction SilentlyContinue |
-              Where-Object { $_.ProviderName -imatch "VMware" -or $_.Message -imatch "VMware Tools" }
-    if ($vmEvts) {
+    $allEvts = @(Get-WinEvent -LogName $logName -ErrorAction SilentlyContinue)
+    $vmEvts  = @($allEvts | Where-Object { $_.ProviderName -imatch "VMware" -or $_.Message -imatch "VMware Tools" })
+    if ($vmEvts.Count -gt 0) {
+        $otherCount = $allEvts.Count - $vmEvts.Count
         wevtutil cl $logName 2>&1 | Out-Null
-        Write-Ok "Cleared $logName log ($($vmEvts.Count) VMware events)"
+        Write-Ok "Cleared $logName ($($vmEvts.Count) VMware events removed)"
+        if ($otherCount -gt 0) { Write-Warn "$logName: $otherCount non-VMware events also cleared (wevtutil limitation)" }
     } else { Write-Skip "$logName (no VMware events)" }
 }
 
@@ -542,20 +557,24 @@ foreach ($var in @("VBOX_MSI_INSTALL_PATH","VBOX_INSTALL_PATH",
 # ─────────────────────────────────────────────────────────────────────────────
 Write-Step "WMI — hardware string verification"
 
-$cs    = Get-WmiObject Win32_ComputerSystem   -ErrorAction SilentlyContinue
-$bios  = Get-WmiObject Win32_BIOS             -ErrorAction SilentlyContinue
-$board = Get-WmiObject Win32_BaseBoard        -ErrorAction SilentlyContinue
-$disk  = Get-WmiObject Win32_DiskDrive        -ErrorAction SilentlyContinue
-$vid   = Get-WmiObject Win32_VideoController  -ErrorAction SilentlyContinue
-$snd   = Get-WmiObject Win32_SoundDevice      -ErrorAction SilentlyContinue
-$net   = Get-WmiObject Win32_NetworkAdapter -Filter "PhysicalAdapter=TRUE" -ErrorAction SilentlyContinue
+$cs    = Get-CimInstance Win32_ComputerSystem   -ErrorAction SilentlyContinue
+$bios  = Get-CimInstance Win32_BIOS             -ErrorAction SilentlyContinue
+$board = Get-CimInstance Win32_BaseBoard        -ErrorAction SilentlyContinue
+$disk  = Get-CimInstance Win32_DiskDrive        -ErrorAction SilentlyContinue
+$vid   = Get-CimInstance Win32_VideoController  -ErrorAction SilentlyContinue
+$snd   = Get-CimInstance Win32_SoundDevice      -ErrorAction SilentlyContinue
+$net   = Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter=TRUE" -ErrorAction SilentlyContinue
+$enc   = Get-CimInstance Win32_SystemEnclosure   -ErrorAction SilentlyContinue
 
 if ($cs)    { Write-Host "    Manufacturer  : $($cs.Manufacturer)  |  Model: $($cs.Model)"
               if ($cs.Manufacturer -imatch "VMware") { Write-Warn "Still VMware — SMBIOS.reflectHost=TRUE needed in VMX" } }
 if ($bios)  { Write-Host "    BIOS Vendor   : $($bios.Manufacturer)  |  Ver: $($bios.SMBIOSBIOSVersion)"
-              if ($bios.Manufacturer -imatch "VMware|Phoenix") { Write-Warn "BIOS vendor looks like VM" } }
+              if ($bios.Manufacturer -imatch "VMware|Phoenix") { Write-Warn "BIOS vendor looks like VM" }
+              if ($bios.SerialNumber -imatch "VMware|None") { Write-Warn "BIOS SerialNumber looks like VM: $($bios.SerialNumber)" } }
 if ($board) { Write-Host "    BaseBoard     : $($board.Manufacturer)  |  Product: $($board.Product)"
               if ($board.Manufacturer -imatch "VMware|Intel Corp") { Write-Warn "BaseBoard manufacturer looks like VM — SMBIOS.reflectHost should fix on reboot" } }
+if ($enc)   { Write-Host "    ChassisTypes  : $($enc.ChassisTypes -join ',')"
+              if ($enc.ChassisTypes -contains 1) { Write-Warn "ChassisTypes={1} (Other) — typical of VMs; real machines report 3 (Desktop) or 10 (Notebook)" } }
 if ($disk)  { $disk | ForEach-Object { Write-Host "    Disk          : $($_.Model)" }
               if (($disk | Where-Object Model -imatch "VMware")) { Write-Warn "Disk model still VMware — check SCSI enum" } }
 if ($vid)   { $vid  | ForEach-Object { Write-Host "    GPU           : $($_.Name)  VRAM: $([math]::Round($_.AdapterRAM/1MB)) MB" }
@@ -642,7 +661,7 @@ try {
 # ─────────────────────────────────────────────────────────────────────────────
 Write-Step "Hardware specs — RAM and CPU sanity check"
 
-$cs2 = Get-WmiObject Win32_ComputerSystem -ErrorAction SilentlyContinue
+$cs2 = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
 if ($cs2) {
     $ramGB = [math]::Round($cs2.TotalPhysicalMemory / 1GB, 1)
     $cpus  = $cs2.NumberOfLogicalProcessors
@@ -660,7 +679,7 @@ if ($cs2) {
 # ─────────────────────────────────────────────────────────────────────────────
 Write-Step "Disk size — checking for sandbox-small disks"
 
-Get-WmiObject Win32_DiskDrive -ErrorAction SilentlyContinue | ForEach-Object {
+Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue | ForEach-Object {
     $gb = if ($_.Size) { [math]::Round($_.Size / 1GB) } else { 0 }
     Write-Host "    $($_.Model): $gb GB"
     if ($gb -lt 60) {
@@ -678,7 +697,7 @@ Get-WmiObject Win32_DiskDrive -ErrorAction SilentlyContinue | ForEach-Object {
 # ─────────────────────────────────────────────────────────────────────────────
 Write-Step "Volume serial — checking against known sandbox fingerprints"
 
-$vol = Get-WmiObject Win32_LogicalDisk -Filter "DeviceID='C:'" -ErrorAction SilentlyContinue
+$vol = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" -ErrorAction SilentlyContinue
 if ($vol -and $vol.VolumeSerialNumber) {
     $serial = $vol.VolumeSerialNumber.ToUpper()
     $knownBad = @("0CD1A40B","70144A7E","E8F6A80D","A8A0B820","E84BA848")
@@ -699,9 +718,9 @@ if ($vol -and $vol.VolumeSerialNumber) {
 # ─────────────────────────────────────────────────────────────────────────────
 Write-Step "Uptime — checking for fresh-sandbox boot pattern"
 
-$os = Get-WmiObject Win32_OperatingSystem -ErrorAction SilentlyContinue
+$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
 if ($os) {
-    $uptime = (Get-Date) - [System.Management.ManagementDateTimeConverter]::ToDateTime($os.LastBootUpTime)
+    $uptime = (Get-Date) - $os.LastBootUpTime
     Write-Host "    Uptime: $([int]$uptime.TotalHours)h $($uptime.Minutes)m"
     if ($uptime.TotalMinutes -lt 30) {
         Write-Warn "Uptime < 30 min — let the VM run idle for 30+ min before detonating"
@@ -790,14 +809,15 @@ $pics    = [Environment]::GetFolderPath("MyPictures")
 $music   = [Environment]::GetFolderPath("MyMusic")
 $rng     = New-Object System.Random
 
+$yr  = (Get-Date).Year
 $fakeFiles = @(
-    @{ Path = "$docs\budget_2024.xlsx";          Age = 14 }
+    @{ Path = "$docs\budget_$yr.xlsx";           Age = 14 }
     @{ Path = "$docs\notes.txt";                 Age = 3  }
     @{ Path = "$docs\work_report_Q1.docx";       Age = 30 }
-    @{ Path = "$docs\tax_return_2023.pdf.lnk";   Age = 90 }
+    @{ Path = "$docs\tax_return_$($yr-1).pdf.lnk"; Age = 90 }
     @{ Path = "$desktop\TODO.txt";               Age = 1  }
     @{ Path = "$desktop\Shortcut to Chrome.lnk"; Age = 45 }
-    @{ Path = "$pics\IMG_20231005_$($rng.Next(1000,9999)).jpg"; Age = 120 }
+    @{ Path = "$pics\IMG_$($yr)0$($rng.Next(1,12).ToString('D2'))$($rng.Next(1,28).ToString('D2'))_$($rng.Next(1000,9999)).jpg"; Age = 120 }
     @{ Path = "$music\playlist.wpl";             Age = 200 }
 )
 foreach ($f in $fakeFiles) {
@@ -930,12 +950,13 @@ Write-Host @"
   After reboot, verify each item:
   ─────────────────────────────────────────────────────────────
   WMI check (Admin PS):
-    Get-WmiObject Win32_ComputerSystem  | Select Manufacturer,Model
-    Get-WmiObject Win32_BIOS            | Select Manufacturer,SMBIOSBIOSVersion
-    Get-WmiObject Win32_BaseBoard       | Select Manufacturer,Product
-    Get-WmiObject Win32_DiskDrive       | Select Model,Size
-    Get-WmiObject Win32_VideoController | Select Name,AdapterRAM
-    Get-WmiObject Win32_SoundDevice     | Select Name
+    Get-CimInstance Win32_ComputerSystem  | Select Manufacturer,Model
+    Get-CimInstance Win32_BIOS            | Select Manufacturer,SMBIOSBIOSVersion,SerialNumber
+    Get-CimInstance Win32_BaseBoard       | Select Manufacturer,Product
+    Get-CimInstance Win32_SystemEnclosure | Select ChassisTypes
+    Get-CimInstance Win32_DiskDrive       | Select Model,Size
+    Get-CimInstance Win32_VideoController | Select Name,AdapterRAM
+    Get-CimInstance Win32_SoundDevice     | Select Name
     Get-NetAdapter | Select Name,InterfaceDescription,MacAddress
 
   Process / registry:
@@ -961,3 +982,5 @@ Write-Host @"
     ✓ VMware logging disabled
   ─────────────────────────────────────────────────────────────
 "@
+$stopwatch.Stop()
+Write-Host "  Completed in $([math]::Round($stopwatch.Elapsed.TotalSeconds, 1)) seconds.`n" -ForegroundColor DarkGray

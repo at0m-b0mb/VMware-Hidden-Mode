@@ -104,11 +104,20 @@ to ≥ 2 vCPUs / ≥ 4 GB RAM and they clear too.
 # Audit only — grade the VMX without changing it
 python3 vmstealth.py "Windows 10.vmx" --scan
 
+# Audit with JSON output (for CI pipelines)
+python3 vmstealth.py "Windows 10.vmx" --scan --json
+
+# Preview changes without writing to disk
+python3 vmstealth.py "Windows 10.vmx" --dry-run
+
 # Apply all stealth settings + copy the guest script out
 python3 vmstealth.py "Windows 10.vmx" --guest-script clean_guest.ps1
 
 # Go further: swap NIC to e1000e, disable 3D SVGA, remove xHCI USB
 python3 vmstealth.py "Windows 10.vmx" --aggressive --guest-script clean_guest.ps1
+
+# Restore original VMX from automatic backup
+python3 vmstealth.py "Windows 10.vmx" --restore
 ```
 
 **Apple Silicon (VMware Fusion):** accepts the `.vmwarevm` bundle *or* the raw `.vmx`.
@@ -116,6 +125,7 @@ python3 vmstealth.py "Windows 10.vmx" --aggressive --guest-script clean_guest.ps
 ```bash
 python3 vmstealth_fusion_arm.py "Windows 11.vmwarevm" --scan
 python3 vmstealth_fusion_arm.py "Windows 11.vmwarevm" --guest-script clean_guest_arm.ps1
+python3 vmstealth_fusion_arm.py "Windows 11.vmwarevm" --restore
 ```
 
 ### 3 · Clean the guest — *inside Windows, as Administrator*
@@ -144,8 +154,9 @@ report VMware:
 
 ```powershell
 Get-CimInstance Win32_ComputerSystem  | Select-Object Manufacturer, Model      # → LENOVO / ThinkPad T490 (x64)
-Get-CimInstance Win32_BIOS            | Select-Object Manufacturer, SMBIOSBIOSVersion
+Get-CimInstance Win32_BIOS            | Select-Object Manufacturer, SMBIOSBIOSVersion, SerialNumber
 Get-CimInstance Win32_BaseBoard       | Select-Object Manufacturer, Product    # → host-reflected (Intel)
+Get-CimInstance Win32_SystemEnclosure | Select-Object ChassisTypes             # → {3} Desktop or {10} Notebook
 Get-CimInstance Win32_VideoController | Select-Object Name                     # → Intel UHD Graphics 630
 Test-Path "HKLM:\SOFTWARE\VMware, Inc."                                        # → False
 Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\VMTools"                    # → False
@@ -206,6 +217,21 @@ $c = Get-Content '.\clean_guest.ps1' -Raw -Encoding UTF8
 
 ---
 
+## CLI flags
+
+| Flag | Mode | Description |
+|------|------|-------------|
+| `--scan` | Audit | Grade the VMX without modifying it — colour-coded pass/warn/fail report |
+| `--json` | Audit | Output scan results as machine-readable JSON (pair with `--scan`) |
+| `--aggressive` | Patch | Also swap NIC to e1000e, disable 3D SVGA, remove xHCI USB controller |
+| `--restore` | Restore | Revert the VMX from the automatic `.vmx.bak` backup |
+| `--dry-run` | Patch | Preview what the patcher would change without writing to disk |
+| `--force` | Patch/Restore | Override the VM-running safety check (use with caution) |
+| `--guest-script PATH` | Utility | Copy the companion PowerShell script to PATH |
+| `--version` | Info | Print version and exit |
+
+---
+
 ## Project layout
 
 ```
@@ -214,6 +240,7 @@ VMware-Hidden-Mode/
 ├── vmstealth_fusion_arm.py    # Host VMX patcher — Apple Silicon
 ├── clean_guest.ps1            # Guest cleaner — Windows x64  (37 sections)
 ├── clean_guest_arm.ps1        # Guest cleaner — Windows ARM64
+├── .editorconfig              # Editor formatting rules (UTF-8 BOM for .ps1)
 ├── assets/                    # branding + diagrams
 ├── CHANGELOG.md
 ├── SECURITY.md

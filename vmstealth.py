@@ -18,8 +18,10 @@ Optional flags:
     --aggressive  Also swap NIC to e1000e + disable 3D SVGA + remove xHCI
 """
 
+import os
 import re
 import sys
+import json
 import random
 import argparse
 from pathlib import Path
@@ -193,14 +195,36 @@ def is_vm_running(vmx_path: Path) -> bool:
     return lck_dir.is_dir()
 
 
-def patch_vmx(vmx_path: Path, aggressive: bool = False) -> None:
+def restore_vmx(vmx_path: Path, force: bool = False) -> None:
+    if is_vm_running(vmx_path):
+        if force:
+            print("  [!] VM appears RUNNING — restoring anyway (--force)")
+        else:
+            print(f"\n  [!] VM appears to be RUNNING (lock directory exists).", file=sys.stderr)
+            print(f"      Shut down the VM before restoring to avoid corruption.", file=sys.stderr)
+            print(f"      Use --force to override this check.", file=sys.stderr)
+            sys.exit(1)
+    backup = vmx_path.with_suffix(".vmx.bak")
+    if not backup.exists():
+        print(f"\n  [!] No backup found: {backup}", file=sys.stderr)
+        sys.exit(1)
+    vmx_path.write_text(backup.read_text(encoding="utf-8"), encoding="utf-8")
+    print(f"\n  Restored: {vmx_path} ← {backup}\n")
+
+
+def patch_vmx(vmx_path: Path, aggressive: bool = False, force: bool = False,
+              dry_run: bool = False) -> None:
     print(f"\n  vmstealth — patch mode\n  {'─'*50}")
     print(f"  Target : {vmx_path}")
 
     if is_vm_running(vmx_path):
-        print(f"\n  [!] VM appears to be RUNNING (lock directory exists).", file=sys.stderr)
-        print(f"      Shut down the VM before patching to avoid corruption.", file=sys.stderr)
-        sys.exit(1)
+        if force:
+            print("  [!] VM appears RUNNING — continuing anyway (--force)")
+        else:
+            print(f"\n  [!] VM appears to be RUNNING (lock directory exists).", file=sys.stderr)
+            print(f"      Shut down the VM before patching to avoid corruption.", file=sys.stderr)
+            print(f"      Use --force to override this check.", file=sys.stderr)
+            sys.exit(1)
 
     original = vmx_path.read_text(encoding="utf-8", errors="replace")
     lines = original.splitlines()
@@ -265,6 +289,13 @@ def patch_vmx(vmx_path: Path, aggressive: bool = False) -> None:
     if not found:
         print("  [?]  No ethernet.address found — add a NIC in VM settings first")
 
+    if dry_run:
+        print(f"\n  {'─'*50}")
+        print("  DRY RUN — no changes written to disk.")
+        if aggressive:
+            print("  Aggressive mode would also: NIC → e1000e  |  3D SVGA disabled  |  xHCI removed")
+        return
+
     vmx_path.write_text("\n".join(updated + appended) + "\n", encoding="utf-8")
 
     print(f"\n  {'─'*50}")
@@ -280,9 +311,10 @@ def patch_vmx(vmx_path: Path, aggressive: bool = False) -> None:
 #  SCAN / AUDIT MODE
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def scan_vmx(vmx_path: Path) -> None:
-    print(f"\n  vmstealth — scan / audit mode\n  {'─'*50}")
-    print(f"  Target : {vmx_path}\n")
+def scan_vmx(vmx_path: Path, as_json: bool = False) -> int:
+    if not as_json:
+        print(f"\n  vmstealth — scan / audit mode\n  {'─'*50}")
+        print(f"  Target : {vmx_path}\n")
 
     text = vmx_path.read_text(encoding="utf-8", errors="replace")
     kv: dict[str, str] = {}
@@ -329,10 +361,21 @@ def scan_vmx(vmx_path: Path) -> None:
     chk("Mem trim off",                "MemTrimRate",                    "0")
     chk("Hyper-V compat off",          "vhv.enable",                     "FALSE")
     chk("Logging disabled",            "logging",                        "FALSE")
-    chk("Time sync off",               "tools.syncTime",                 "FALSE")
-    chk("DnD pipe disabled",           "isolation.tools.dnd.disable",    "TRUE")
-    chk("Clipboard pipe disabled",     "isolation.tools.copy.disable",   "TRUE")
-    chk("HGFS pipe disabled",          "isolation.tools.hgfs.disable",   "TRUE")
+    chk("Time sync off",               "tools.syncTime",                       "FALSE")
+    chk("Time sync: continue",         "time.synchronize.continue",            "FALSE")
+    chk("Time sync: restore",          "time.synchronize.restore",             "FALSE")
+    chk("Time sync: resume disk",      "time.synchronize.resume.disk",         "FALSE")
+    chk("Time sync: shrink",           "time.synchronize.shrink",              "FALSE")
+    chk("Time sync: tools startup",    "time.synchronize.tools.startup",       "FALSE")
+    chk("Time sync: tools enable",     "time.synchronize.tools.enable",        "FALSE")
+    chk("DnD pipe disabled",           "isolation.tools.dnd.disable",          "TRUE")
+    chk("Clipboard pipe disabled",     "isolation.tools.copy.disable",         "TRUE")
+    chk("Paste pipe disabled",         "isolation.tools.paste.disable",        "TRUE")
+    chk("HGFS pipe disabled",          "isolation.tools.hgfs.disable",         "TRUE")
+    chk("Auto-install disabled",       "isolation.tools.autoInstall.disable",  "TRUE")
+    chk("GUI options disabled",        "isolation.tools.setGUIOptions.enable", "FALSE")
+    chk("MCE enabled",                 "mce.enable",                           "TRUE")
+    chk("Tools upgrade manual",        "tools.upgrade.policy",                 "manual")
 
     # MAC check
     mac_clean = True
@@ -343,14 +386,34 @@ def scan_vmx(vmx_path: Path) -> None:
     if mac_clean:
         results.append(("PASS", "MAC address", "no VMware OUI found"))
 
-    # NIC virtual device
-    nic = kv.get("ethernet0.virtualdev", "")
-    if nic in ("vmxnet3", "vmxnet"):
-        results.append(("WARN", "NIC virtual device", f'"{nic}" — VMware-only; use e1000e (--aggressive)'))
-    elif nic == "e1000e":
-        results.append(("PASS", "NIC virtual device", '"e1000e" (realistic Intel)'))
-    else:
-        results.append(("WARN", "NIC virtual device", f'"{nic or "(not set)"}" — confirm it is not vmxnet3'))
+    # NIC virtual device (all adapters)
+    nic_checked = False
+    for k, v in sorted(kv.items()):
+        if re.match(r'^ethernet\d+\.virtualdev$', k):
+            nic_checked = True
+            adapter = k.split(".")[0]
+            vl = v.lower()
+            if vl in ("vmxnet3", "vmxnet"):
+                results.append(("WARN", f"NIC {adapter}", f'"{v}" — VMware-only; use e1000e (--aggressive)'))
+            elif vl == "e1000e":
+                results.append(("PASS", f"NIC {adapter}", f'"{v}" (realistic Intel)'))
+            else:
+                results.append(("WARN", f"NIC {adapter}", f'"{v}" — confirm it is not vmxnet3'))
+    if not nic_checked:
+        results.append(("WARN", "NIC virtual device", "(not set) — confirm adapter type"))
+
+    # MAC addressType (should be "static" if MAC was randomised)
+    for k, v in kv.items():
+        if re.match(r'^ethernet\d+\.addresstype$', k):
+            adapter = k.split(".")[0]
+            if v.lower() != "static":
+                results.append(("WARN", f"MAC {adapter} type", f'"{v}" — should be "static" or VMware may regenerate a VMware OUI MAC'))
+
+    # generatedAddress (auto-generated MAC can leak VMware OUI even with static address)
+    for k, v in kv.items():
+        if re.match(r'^ethernet\d+\.generatedaddress$', k) and is_vmware_mac(v):
+            adapter = k.split(".")[0]
+            results.append(("WARN", f"MAC {adapter} generated", f'{v} — VMware OUI in auto-generated MAC; set addressType="static"'))
 
     # 3D SVGA
     s3d = kv.get("mks.enable3d", "TRUE")
@@ -358,6 +421,13 @@ def scan_vmx(vmx_path: Path) -> None:
         results.append(("PASS", "3D SVGA",     "disabled"))
     else:
         results.append(("WARN", "3D SVGA",     "enabled — PCI ID 0x15AD:0x0405 detectable via SetupDi"))
+
+    # xHCI USB controller
+    xhci = kv.get("usb_xhci.present", "TRUE")
+    if xhci.upper() == "FALSE":
+        results.append(("PASS", "xHCI USB", "removed"))
+    else:
+        results.append(("WARN", "xHCI USB", "present — VMware-branded USB 3.0 controller (--aggressive removes it)"))
 
     # RAM / vCPU
     try:
@@ -382,23 +452,32 @@ def scan_vmx(vmx_path: Path) -> None:
     elif scsi:
         results.append(("PASS", "SCSI controller", f'"{scsi}"'))
 
-    # Print
-    W = 36
-    G, Y, R, NC = "\033[32m", "\033[33m", "\033[31m", "\033[0m"
-    icons = {"PASS": f"{G}✔{NC}", "WARN": f"{Y}⚠{NC}", "FAIL": f"{R}✘{NC}"}
-
-    print(f"  {'CHECK':<{W}}  STATUS / NOTE")
-    print(f"  {'─'*W}  {'─'*36}")
-    for status, label, note in results:
-        print(f"  {icons[status]}  {label:<{W-3}} {note}")
-
     passed = sum(1 for s, _, _ in results if s == "PASS")
     warned = sum(1 for s, _, _ in results if s == "WARN")
     failed = sum(1 for s, _, _ in results if s == "FAIL")
     total  = len(results)
-    print(f"\n  {passed}/{total} pass  |  {warned} warn  |  {failed} fail")
-    if failed + warned:
-        print("  Run without --scan to auto-apply all fixes.\n")
+
+    if as_json:
+        print(json.dumps({
+            "file": str(vmx_path),
+            "summary": {"pass": passed, "warn": warned, "fail": failed, "total": total},
+            "results": [{"status": s, "check": l, "note": n} for s, l, n in results],
+        }, indent=2))
+    else:
+        W = 36
+        G, Y, R, NC = "\033[32m", "\033[33m", "\033[31m", "\033[0m"
+        icons = {"PASS": f"{G}✔{NC}", "WARN": f"{Y}⚠{NC}", "FAIL": f"{R}✘{NC}"}
+
+        print(f"  {'CHECK':<{W}}  STATUS / NOTE")
+        print(f"  {'─'*W}  {'─'*36}")
+        for status, label, note in results:
+            print(f"  {icons[status]}  {label:<{W-3}} {note}")
+
+        print(f"\n  {passed}/{total} pass  |  {warned} warn  |  {failed} fail")
+        if failed + warned:
+            print("  Run without --scan to auto-apply all fixes.\n")
+
+    return 1 if failed else 0
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -468,6 +547,14 @@ Examples:
     p.add_argument("--scan",         action="store_true", help="Audit VMX file without modifying it")
     p.add_argument("--aggressive",   action="store_true",
                    help="Also swap NIC to e1000e, disable 3D SVGA, remove xHCI USB controller")
+    p.add_argument("--restore",      action="store_true",
+                   help="Restore VMX from .vmx.bak backup")
+    p.add_argument("--force",        action="store_true",
+                   help="Override the VM-running safety check")
+    p.add_argument("--dry-run",      action="store_true",
+                   help="Preview patch changes without writing to disk")
+    p.add_argument("--json",         action="store_true",
+                   help="Output scan results as JSON (for CI/tooling)")
     p.add_argument("--version",      action="version", version=f"vmstealth {__version__}")
     args = p.parse_args()
 
@@ -486,10 +573,20 @@ Examples:
         if vmx.suffix.lower() != ".vmx":
             print(f"[!] Expected a .vmx file, got: {vmx.suffix}", file=sys.stderr)
             sys.exit(1)
-        if args.scan:
-            scan_vmx(vmx)
+        if vmx.stat().st_size == 0:
+            print(f"[!] VMX file is empty: {vmx}", file=sys.stderr)
+            sys.exit(1)
+        if not args.scan and not args.restore and not os.access(vmx, os.W_OK):
+            print(f"[!] VMX file is read-only: {vmx}", file=sys.stderr)
+            print(f"    Remove the read-only flag or check file permissions.", file=sys.stderr)
+            sys.exit(1)
+        if args.restore:
+            restore_vmx(vmx, force=args.force)
+        elif args.scan:
+            sys.exit(scan_vmx(vmx, as_json=args.json))
         else:
-            patch_vmx(vmx, aggressive=args.aggressive)
+            patch_vmx(vmx, aggressive=args.aggressive, force=args.force,
+                     dry_run=args.dry_run)
 
 
 if __name__ == "__main__":

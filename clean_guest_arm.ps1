@@ -12,6 +12,16 @@
 
 $ErrorActionPreference = "SilentlyContinue"
 
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+    Write-Host "`n  [X] This script must be run as Administrator." -ForegroundColor Red
+    Write-Host "      Right-click PowerShell -> 'Run as administrator', then re-run.`n" -ForegroundColor Yellow
+    exit 1
+}
+
+$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+
 function Write-Step { param($m) Write-Host "`n  [$([char]9658)] $m" -ForegroundColor Cyan }
 function Write-Ok   { param($m) Write-Host "    [+] $m" -ForegroundColor Green }
 function Write-Skip { param($m) Write-Host "    [-] $m" -ForegroundColor DarkGray }
@@ -266,11 +276,14 @@ if (Test-Path $nicClass) {
         }
     }
 }
+$nicIdx = 0
 Get-NetAdapter -ErrorAction SilentlyContinue |
     Where-Object { $_.InterfaceDescription -imatch "VMware|VMXNET" } |
     ForEach-Object {
-        Rename-NetAdapter -Name $_.Name -NewName "Ethernet" -ErrorAction SilentlyContinue
-        Write-Ok "Renamed adapter: '$($_.Name)'  ->  Ethernet"
+        $newName = if ($nicIdx -eq 0) { "Ethernet" } else { "Ethernet $($nicIdx + 1)" }
+        Rename-NetAdapter -Name $_.Name -NewName $newName -ErrorAction SilentlyContinue
+        Write-Ok "Renamed adapter: '$($_.Name)'  ->  $newName"
+        $nicIdx++
     }
 
 Write-Step "GPU class registry — patching DriverDesc"
@@ -368,11 +381,13 @@ Get-ScheduledTask -ErrorAction SilentlyContinue |
 
 Write-Step "Event logs — clearing VMware entries"
 foreach ($logName in @("System","Application","Setup")) {
-    $vmEvts = Get-WinEvent -LogName $logName -ErrorAction SilentlyContinue |
-              Where-Object { $_.ProviderName -imatch "VMware" -or $_.Message -imatch "VMware Tools" }
-    if ($vmEvts) {
+    $allEvts = @(Get-WinEvent -LogName $logName -ErrorAction SilentlyContinue)
+    $vmEvts  = @($allEvts | Where-Object { $_.ProviderName -imatch "VMware" -or $_.Message -imatch "VMware Tools" })
+    if ($vmEvts.Count -gt 0) {
+        $otherCount = $allEvts.Count - $vmEvts.Count
         wevtutil cl $logName 2>&1 | Out-Null
-        Write-Ok "Cleared $logName log ($($vmEvts.Count) VMware events)"
+        Write-Ok "Cleared $logName ($($vmEvts.Count) VMware events removed)"
+        if ($otherCount -gt 0) { Write-Warn "$logName: $otherCount non-VMware events also cleared (wevtutil limitation)" }
     } else { Write-Skip "$logName (no VMware events)" }
 }
 
@@ -415,6 +430,7 @@ $disk  = Get-CimInstance Win32_DiskDrive       -ErrorAction SilentlyContinue
 $vid   = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue
 $snd   = Get-CimInstance Win32_SoundDevice     -ErrorAction SilentlyContinue
 $net   = Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter=TRUE" -ErrorAction SilentlyContinue
+$enc   = Get-CimInstance Win32_SystemEnclosure  -ErrorAction SilentlyContinue
 
 $badStrings = "VMware|Apple Inc\.|Apple Computer"
 
@@ -428,11 +444,16 @@ if ($bios) {
     Write-Host "    BIOS Vendor  : $($bios.Manufacturer)  |  Ver: $($bios.SMBIOSBIOSVersion)"
     if ($bios.Manufacturer -imatch $badStrings) { Write-Warn "BIOS vendor shows VM/Apple" }
     else { Write-Ok "BIOS vendor: $($bios.Manufacturer)" }
+    if ($bios.SerialNumber -imatch "VMware|None|Apple") { Write-Warn "BIOS SerialNumber looks like VM/Apple: $($bios.SerialNumber)" }
 }
 if ($board) {
     Write-Host "    BaseBoard    : $($board.Manufacturer)  |  Product: $($board.Product)"
     if ($board.Manufacturer -imatch $badStrings) { Write-Warn "BaseBoard manufacturer shows VM/Apple" }
     else { Write-Ok "BaseBoard: $($board.Manufacturer)" }
+}
+if ($enc) {
+    Write-Host "    ChassisTypes : $($enc.ChassisTypes -join ',')"
+    if ($enc.ChassisTypes -contains 1) { Write-Warn "ChassisTypes={1} (Other) — typical of VMs; real machines report 3 (Desktop) or 10 (Notebook)" }
 }
 if ($disk) { $disk | ForEach-Object { Write-Host "    Disk         : $($_.Model)" } }
 if ($vid)  { $vid  | ForEach-Object { Write-Host "    GPU          : $($_.Name)  VRAM: $([math]::Round($_.AdapterRAM/1MB)) MB" }
@@ -571,14 +592,15 @@ $desktop = [Environment]::GetFolderPath("Desktop")
 $pics    = [Environment]::GetFolderPath("MyPictures")
 $music   = [Environment]::GetFolderPath("MyMusic")
 $rng = New-Object System.Random
+$yr  = (Get-Date).Year
 $fakeFiles = @(
-    @{ Path="$docs\budget_2024.xlsx";          Age=14 }
+    @{ Path="$docs\budget_$yr.xlsx";           Age=14 }
     @{ Path="$docs\notes.txt";                 Age=3  }
     @{ Path="$docs\work_report_Q1.docx";       Age=30 }
-    @{ Path="$docs\tax_return_2023.pdf.lnk";   Age=90 }
+    @{ Path="$docs\tax_return_$($yr-1).pdf.lnk"; Age=90 }
     @{ Path="$desktop\TODO.txt";               Age=1  }
     @{ Path="$desktop\Shortcut to Chrome.lnk"; Age=45 }
-    @{ Path="$pics\IMG_20231005_$($rng.Next(1000,9999)).jpg"; Age=120 }
+    @{ Path="$pics\IMG_$($yr)0$($rng.Next(1,12).ToString('D2'))$($rng.Next(1,28).ToString('D2'))_$($rng.Next(1000,9999)).jpg"; Age=120 }
     @{ Path="$music\playlist.wpl";             Age=200 }
 )
 foreach ($f in $fakeFiles) {
@@ -703,6 +725,8 @@ Write-Host @"
   Verify after reboot:
     (Get-CimInstance Win32_ComputerSystem).Manufacturer   # -> Dell Inc.
     (Get-CimInstance Win32_BIOS).Manufacturer             # -> Dell Inc.
+    (Get-CimInstance Win32_BIOS).SerialNumber             # should not be VMware/None/Apple
+    (Get-CimInstance Win32_SystemEnclosure).ChassisTypes   # {1}=VM tell, {3}=Desktop, {10}=Notebook
     Get-CimInstance Win32_VideoController | Select Name,AdapterRAM
 
   Apple Silicon specific:
@@ -710,3 +734,5 @@ Write-Host @"
     ARM64 architecture is an unavoidable fingerprint for ARM64-native malware
     x86/x64 malware under WoW64 is NOT affected by ARM architecture
 "@
+$stopwatch.Stop()
+Write-Host "  Completed in $([math]::Round($stopwatch.Elapsed.TotalSeconds, 1)) seconds.`n" -ForegroundColor DarkGray
