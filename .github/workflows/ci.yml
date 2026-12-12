@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Compile Python scripts
+        run: |
+          python -m py_compile vmstealth.py
+          python -m py_compile vmstealth_fusion_arm.py
+
+      - name: Verify --version output
+        run: |
+          python vmstealth.py --version
+          python vmstealth_fusion_arm.py --version
+
+      - name: Verify --help exits cleanly
+        run: |
+          python vmstealth.py --help > /dev/null
+          python vmstealth_fusion_arm.py --help > /dev/null
+
+      - name: Check PowerShell scripts have UTF-8 BOM
+        run: |
+          for f in clean_guest.ps1 clean_guest_arm.ps1; do
+            head_bytes=$(xxd -l 3 -p "$f")
+            if [ "$head_bytes" != "efbbbf" ]; then
+              echo "FAIL: $f missing UTF-8 BOM (got $head_bytes)"
+              exit 1
+            fi
+            echo "OK: $f has UTF-8 BOM"
+          done
+
+      - name: Lint Python with basic checks
+        run: |
+          python -c "
+          import ast, sys
+          for f in ['vmstealth.py', 'vmstealth_fusion_arm.py']:
+              with open(f) as fh:
+                  try:
+                      ast.parse(fh.read(), filename=f)
+                      print(f'OK: {f} parses cleanly')
+                  except SyntaxError as e:
+                      print(f'FAIL: {f}: {e}')
+                      sys.exit(1)
+          "

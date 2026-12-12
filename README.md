@@ -7,6 +7,7 @@
 **Harden a VMware analysis VM so sandbox-aware malware can't tell it's virtualised — and behaves like it's on real hardware.**
 
 [![Release](https://img.shields.io/github/v/release/at0m-b0mb/VMware-Hidden-Mode?style=for-the-badge&color=22d3ee&labelColor=0b1120)](https://github.com/at0m-b0mb/VMware-Hidden-Mode/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/at0m-b0mb/VMware-Hidden-Mode/ci.yml?style=for-the-badge&label=CI&color=34d399&labelColor=0b1120)](https://github.com/at0m-b0mb/VMware-Hidden-Mode/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-a78bfa?style=for-the-badge&labelColor=0b1120)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.9%2B-34d399?style=for-the-badge&labelColor=0b1120)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/VMware-Workstation%20%7C%20Fusion-22d3ee?style=for-the-badge&labelColor=0b1120)](#)
@@ -183,15 +184,16 @@ cleaner mirrors them and adds an Apple-SMBIOS → Dell identity patch up front. 
 
 ---
 
-## Known limitations (Apple Silicon)
+## Known limitations
 
-| Limitation | Why |
-|------------|-----|
-| **ARM64 architecture code (`12`)** | `Win32_Processor.Architecture` returns `12` for ARM64. Native ARM64 processes can read it; this can't be changed from inside the guest. x86/x64 malware under WoW64/Prism sees `9` and is unaffected. |
-| **SMBIOS reflects Apple data** | `SMBIOS.reflectHost` on Apple Silicon passes *Apple* strings into the guest — the ARM cleaner's Section 0 rewrites them to a Dell identity. A reboot is required before WMI reflects the change. |
-| **HVCI / Secure Boot** | can block in-use driver renames — the script warns and asks you to reboot first. |
-| **VMware Tools re-install** | restores many patched values; re-run the cleaner afterward. |
-| **NAT networking** | uses `192.168.x.2` gateways that fingerprint VMware — prefer **Bridged** mode. |
+| Limitation | Affects | Why |
+|------------|---------|-----|
+| **NAT networking** | Both | VMware NAT uses `192.168.x.2` gateways that fingerprint the hypervisor. Prefer **Bridged** networking. |
+| **VMware Tools re-install** | Both | Reinstalling VMware Tools restores many patched values. Re-run the guest cleaner afterward. |
+| **HVCI / Secure Boot** | Both | Can block in-use driver renames — the script warns and asks you to reboot first. |
+| **3D SVGA PCI ID** | Both | The VMware SVGA adapter's PCI ID (`0x15AD:0x0405`) is detectable via SetupDi even with the display renamed. Use `--aggressive` to disable 3D SVGA entirely. |
+| **ARM64 architecture code (`12`)** | ARM only | `Win32_Processor.Architecture` returns `12` for ARM64. Can't be changed from inside the guest. x86/x64 malware under WoW64/Prism sees `9` and is unaffected. |
+| **SMBIOS reflects Apple data** | ARM only | `SMBIOS.reflectHost` on Apple Silicon passes *Apple* strings into the guest — the ARM cleaner's Section 0 rewrites them to a Dell identity. A reboot is required. |
 
 ---
 
@@ -241,7 +243,9 @@ VMware-Hidden-Mode/
 ├── clean_guest.ps1            # Guest cleaner — Windows x64  (37 sections)
 ├── clean_guest_arm.ps1        # Guest cleaner — Windows ARM64
 ├── .editorconfig              # Editor formatting rules (UTF-8 BOM for .ps1)
+├── .github/workflows/ci.yml  # CI: compile check + BOM validation
 ├── assets/                    # branding + diagrams
+├── docs/index.html            # GitHub Pages site
 ├── CHANGELOG.md
 ├── SECURITY.md
 └── README.md

@@ -13,7 +13,11 @@ Step 2  (inside Windows ARM VM, Admin PowerShell):
 
 Flags:
     --scan        Audit the VMX without modifying it
+    --json        Output scan results as JSON (pair with --scan)
     --aggressive  Also swap NIC to e1000e + disable 3D SVGA + remove xHCI
+    --restore     Restore VMX from automatic .vmx.bak backup
+    --dry-run     Preview patch changes without writing to disk
+    --force       Override the VM-running safety check
 
 Requirements:
     Python 3.9+ (uses built-in type hints)
@@ -50,7 +54,7 @@ import random
 import argparse
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

@@ -4,6 +4,57 @@ All notable changes to **VMware Hidden Mode** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] — 2026-12-12
+
+### Added
+- `--restore` flag — revert a VMX from the automatic `.vmx.bak` backup.
+- `--dry-run` flag — preview what the patcher would change without writing to
+  disk.
+- `--force` flag — override the VM-running safety check for patch and restore.
+- `--json` flag — output `--scan` results as machine-readable JSON for CI
+  pipelines; exit code `0` = all pass, `1` = any fail.
+- Scan now checks xHCI USB controller, MAC `addressType`, MAC
+  `generatedAddress` OUI, and 11 previously-missing VMX keys (time-sync
+  variants, paste, autoinstall, GUI options, MCE, tools.upgrade).
+- Multi-NIC scan — all `ethernet*.virtualDev` adapters are audited, not just
+  `ethernet0`.
+- Guest cleaner: admin enforcement — both `.ps1` scripts abort with a clear
+  error when not run as Administrator instead of silently failing.
+- Guest cleaner: execution timer — elapsed seconds displayed at the end.
+- Guest cleaner: `Win32_SystemEnclosure` ChassisTypes check (type 1 =
+  Other = typical VM tell).
+- Guest cleaner: `Win32_BIOS.SerialNumber` VM-pattern detection.
+- `.editorconfig` — consistent formatting rules, including UTF-8 BOM for
+  `.ps1` files.
+- GitHub Actions CI workflow — validates Python compilation and PowerShell
+  UTF-8 BOM on every push and PR.
+
+### Fixed
+- **JSON output pollution** — `--scan --json` printed a human-readable header
+  before the JSON blob, breaking `jq` and any JSON parser.
+- **NIC scan case-sensitivity** — `ethernet*.virtualDev = "VMXNET3"` (uppercase
+  from VMX) was not matched against the lowercase comparisons, producing a
+  misleading "confirm it is not vmxnet3" warning.
+- **`restore_vmx` missing VM-running guard** — restoring a `.vmx.bak` while the
+  VM was running risked corruption; now checks the lock directory.
+- **`ManagementDateTimeConverter` crash** (clean_guest.ps1 uptime section) —
+  the WMI → CIM migration changed `LastBootUpTime` from a DMTF string to a
+  `DateTime` object, but the converter was not removed, throwing at runtime.
+- **Multi-NIC rename collision** — both `.ps1` scripts renamed every VMware
+  adapter to `"Ethernet"`, causing the second rename to fail silently; now
+  uses indexed names (`Ethernet`, `Ethernet 2`, …).
+- Read-only and empty VMX files are caught with a clear error instead of an
+  unhandled `PermissionError` or silent corruption.
+
+### Changed
+- Migrated all 11 `Get-WmiObject` calls to `Get-CimInstance` in both guest
+  cleaner scripts — `Get-WmiObject` is deprecated and absent in PowerShell 7+.
+- Fake user-artifact timestamps now use the current year dynamically instead
+  of hardcoded 2024/2023.
+- Event-log clearing now reports how many non-VMware logs were also cleared
+  as collateral.
+- Version bumped to **1.1.0** across both Python tools.
+
 ## [1.0.0] — 2026-07-26
 
 First tagged release. The four-tool suite (x86-64 + Apple-Silicon ARM64, host +
@@ -33,4 +84,5 @@ profile (0/36 → 33/36 stealth checks passing after patch).
 - ARM64 architecture code (`Win32_Processor.Architecture = 12`) remains visible
   to native ARM64 processes and cannot be masked from inside the guest.
 
+[1.1.0]: https://github.com/at0m-b0mb/VMware-Hidden-Mode/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/at0m-b0mb/VMware-Hidden-Mode/releases/tag/v1.0.0
