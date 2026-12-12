@@ -100,8 +100,8 @@ footer a{color:var(--faint)}
 <div class="wrap">
   <div class="hero">
     <h1>VMware stealth patcher to defeat VM detection in malware analysis labs</h1>
-    <p class="lede">VMware stealth patcher to defeat VM detection in malware analysis labs — patches VMX config and guest VM for anti-anti-VM evasion</p>
-    <div class="chips"><span>PowerShell</span><span>Security</span><span>v1.0.0</span><span>MIT</span><span>26 stars</span></div>
+    <p class="lede">Harden a VMware analysis VM so sandbox-aware malware can't tell it's virtualised — and behaves like it's on real hardware.</p>
+    <div class="chips"><span>Python + PowerShell</span><span>Security</span><span>v1.0.0</span><span>MIT</span><span>x86-64 + ARM64</span></div>
     <div class="cta">
       <a class="primary" href="https://github.com/at0m-b0mb/VMware-Hidden-Mode">View on GitHub</a>
       <a class="ghost" href="https://github.com/at0m-b0mb/VMware-Hidden-Mode/releases/latest">Release v1.0.0</a>
@@ -114,12 +114,16 @@ footer a{color:var(--faint)}
   <section>
     <h2>What it does</h2>
     <ul class="feat">
-      <li><strong>Host layer</strong> — a Python patcher edits the <code>.vmx</code> config <em>before boot</em> (CPUID masks, SMBIOS</li>
-      <li><strong>Guest layer</strong> — a PowerShell cleaner scrubs artifacts <em>inside Windows</em> (registry, services,</li>
+      <li><strong>Host layer</strong> — a Python patcher edits the <code>.vmx</code> config <em>before boot</em> across 13 detection tiers (CPUID masks, SMBIOS host-reflection, backdoor lockdown, ACPI passthrough, device removal, MAC randomisation, and more)</li>
+      <li><strong>Guest layer</strong> — a PowerShell cleaner scrubs 37 artifact categories <em>inside Windows</em> (registry, services, drivers, DLLs, hardware strings, event logs) and plants realistic decoy user activity</li>
+      <li><strong>Audit mode</strong> — <code>--scan</code> grades every detection tier with colour-coded pass/warn/fail without touching the VMX</li>
+      <li><strong>Both architectures</strong> — separate scripts for Intel x86-64 (Workstation/Fusion) and Apple Silicon ARM64 (Fusion 13+)</li>
+      <li><strong>Safety first</strong> — automatic <code>.vmx.bak</code> backup, VM-running lock detection, UTF-8 BOM preservation for PowerShell 5.1</li>
     </ul>
   </section>
   <section>
     <h2>Getting started</h2>
+    <p><strong>Intel</strong> (VMware Workstation / Fusion):</p>
 <pre><code># Audit only — grade the VMX without changing it
 python3 vmstealth.py "Windows 10.vmx" --scan
 
@@ -128,6 +132,13 @@ python3 vmstealth.py "Windows 10.vmx" --guest-script clean_guest.ps1
 
 # Go further: swap NIC to e1000e, disable 3D SVGA, remove xHCI USB
 python3 vmstealth.py "Windows 10.vmx" --aggressive --guest-script clean_guest.ps1</code></pre>
+    <p><strong>Apple Silicon</strong> (VMware Fusion 13+ on M1/M2/M3/M4):</p>
+<pre><code># Accepts .vmwarevm bundles or raw .vmx paths
+python3 vmstealth_fusion_arm.py "Windows 11.vmwarevm" --scan
+python3 vmstealth_fusion_arm.py "Windows 11.vmwarevm" --guest-script clean_guest_arm.ps1</code></pre>
+    <p>Then inside the Windows VM as Administrator:</p>
+<pre><code>powershell -ExecutionPolicy Bypass -File .\clean_guest.ps1      # x64
+powershell -ExecutionPolicy Bypass -File .\clean_guest_arm.ps1  # ARM64</code></pre>
   </section>
   <section>
     <div class="notice"><strong>Scope.</strong> For authorised malware-analysis, reverse-engineering, and security research only.</div>
