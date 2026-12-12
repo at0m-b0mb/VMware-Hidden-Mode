@@ -145,6 +145,7 @@ report VMware:
 ```powershell
 Get-CimInstance Win32_ComputerSystem  | Select-Object Manufacturer, Model      # → LENOVO / ThinkPad T490 (x64)
 Get-CimInstance Win32_BIOS            | Select-Object Manufacturer, SMBIOSBIOSVersion
+Get-CimInstance Win32_BaseBoard       | Select-Object Manufacturer, Product    # → host-reflected (Intel)
 Get-CimInstance Win32_VideoController | Select-Object Name                     # → Intel UHD Graphics 630
 Test-Path "HKLM:\SOFTWARE\VMware, Inc."                                        # → False
 Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\VMTools"                    # → False

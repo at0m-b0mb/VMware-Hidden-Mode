@@ -187,9 +187,20 @@ def is_vmware_mac(mac: str) -> bool:
 #  PATCH MODE
 # ═══════════════════════════════════════════════════════════════════════════════
 
+def is_vm_running(vmx_path: Path) -> bool:
+    """Check if the VM appears to be running by looking for .lck directories."""
+    lck_dir = vmx_path.with_suffix(".vmx.lck")
+    return lck_dir.is_dir()
+
+
 def patch_vmx(vmx_path: Path, aggressive: bool = False) -> None:
     print(f"\n  vmstealth — patch mode\n  {'─'*50}")
     print(f"  Target : {vmx_path}")
+
+    if is_vm_running(vmx_path):
+        print(f"\n  [!] VM appears to be RUNNING (lock directory exists).", file=sys.stderr)
+        print(f"      Shut down the VM before patching to avoid corruption.", file=sys.stderr)
+        sys.exit(1)
 
     original = vmx_path.read_text(encoding="utf-8", errors="replace")
     lines = original.splitlines()

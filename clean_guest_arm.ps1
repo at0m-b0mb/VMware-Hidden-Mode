@@ -87,20 +87,27 @@ $regKeys = @(
     "HKLM:\SOFTWARE\VMware, Inc.","HKLM:\SOFTWARE\WOW6432Node\VMware, Inc.",
     "HKCU:\Software\VMware, Inc.",
     "HKLM:\SYSTEM\CurrentControlSet\Services\VMTools",
+    "HKLM:\SYSTEM\CurrentControlSet\Services\VMware Physical Disk Helper Service",
+    "HKLM:\SYSTEM\CurrentControlSet\Services\vmx86",
     "HKLM:\SYSTEM\CurrentControlSet\Services\vmci",
     "HKLM:\SYSTEM\CurrentControlSet\Services\vmhgfs",
     "HKLM:\SYSTEM\CurrentControlSet\Services\vmmemctl",
     "HKLM:\SYSTEM\CurrentControlSet\Services\vmrawdsk",
     "HKLM:\SYSTEM\CurrentControlSet\Services\vmusbmouse",
+    "HKLM:\SYSTEM\CurrentControlSet\Services\vmusb",
     "HKLM:\SYSTEM\CurrentControlSet\Services\vsock",
     "HKLM:\SYSTEM\CurrentControlSet\Services\VGAuthService",
     "HKLM:\SYSTEM\CurrentControlSet\Services\vm3dmp",
+    "HKLM:\SYSTEM\CurrentControlSet\Services\vm3dmp-debug",
+    "HKLM:\SYSTEM\CurrentControlSet\Services\vm3dmp-stats",
     "HKLM:\SYSTEM\CurrentControlSet\Services\VMUSBArbService",
     "HKLM:\SYSTEM\CurrentControlSet\Services\vmvss",
     "HKLM:\SYSTEM\CurrentControlSet\Services\pvscsi",
     "HKLM:\SYSTEM\CurrentControlSet\Services\vmxnet3ndis6",
     "HKLM:\SYSTEM\ControlSet001\Services\VMTools",
     "HKLM:\SYSTEM\ControlSet001\Services\vmci",
+    "HKLM:\SYSTEM\ControlSet001\Services\vmhgfs",
+    "HKLM:\SYSTEM\ControlSet001\Services\vmmemctl",
     "HKLM:\SYSTEM\ControlSet001\Services\VGAuthService",
     "HKLM:\SYSTEM\ControlSet001\Services\pvscsi",
     "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VMware Tools",
@@ -149,7 +156,9 @@ foreach ($orig in $binaryMap.Keys) {
 Write-Step "Kernel drivers — renaming VMware .sys files (ARM64)"
 $driverMap = @{
     "vmhgfs.sys"="hgfsport.sys"; "vmci.sys"="msgpioclx2.sys"
-    "vm3dmp.sys"="dxgkrnl2.sys"; "vmmemctl.sys"="dxgmms2.sys"
+    "vm3dmp.sys"="dxgkrnl2.sys"; "vm3dmp-debug.sys"="dxgkrnl2d.sys"
+    "vm3dmp-stats.sys"="dxgkrnl2s.sys"; "vmmemctl.sys"="dxgmms2.sys"
+    "vmrawdsk.sys"="partmgr2.sys"; "vmusbmouse.sys"="mouhid2.sys"
     "vsock.sys"="rfcomm2.sys"; "pvscsi.sys"="lsi_sas2.sys"
     "vmxnet3ndis6.sys"="e1g6032e.sys"; "vmmouse.sys"="mouclass2.sys"
 }
@@ -169,7 +178,9 @@ Write-Step "DLLs — renaming VMware guest library DLLs"
 $dllPaths = @(
     "$env:SystemRoot\System32\vmGuestLib.dll",
     "$env:SystemRoot\SysWOW64\vmGuestLib.dll",
+    "$env:SystemRoot\System32\vmGuestLibJava.jar",
     "$env:SystemRoot\System32\vm3dgl.dll",
+    "$env:SystemRoot\System32\vm3dgl64.dll",
     "$env:SystemRoot\System32\vmhgfs.dll"
 )
 foreach ($dll in $dllPaths) {
@@ -190,8 +201,9 @@ Write-Step "PCI devices — patching VMware VID 0x15AD hardware entries"
 $pciReplace = @{
     "DEV_0405"="Intel(R) UHD Graphics 630"; "DEV_0740"="Intel(R) Serial I/O GPIO Host Controller"
     "DEV_07B0"="Intel(R) 82579LM Gigabit Network Connection"; "DEV_07C0"="LSI Adapter, SAS 3000 series, 4-port"
-    "DEV_0770"="Intel(R) USB 3.0 eXtensible Host Controller"; "DEV_1977"="Realtek High Definition Audio"
-    "DEV_07A0"="Intel(R) PCI Express Root Port #1"; "DEV_0801"="Intel(R) Management Engine Interface"
+    "DEV_0770"="Intel(R) USB 3.0 eXtensible Host Controller"; "DEV_0774"="Intel(R) USB 2.0 Enhanced Host Controller"
+    "DEV_07A0"="Intel(R) PCI Express Root Port #1"; "DEV_1977"="Realtek High Definition Audio"
+    "DEV_0790"="Intel(R) PCI-to-PCI Bridge"; "DEV_0801"="Intel(R) Management Engine Interface"
 }
 $pciRoot = "HKLM:\SYSTEM\CurrentControlSet\Enum\PCI"
 if (Test-Path $pciRoot) {
@@ -364,6 +376,17 @@ foreach ($logName in @("System","Application","Setup")) {
     } else { Write-Skip "$logName (no VMware events)" }
 }
 
+$evtProvRoot = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers"
+if (Test-Path $evtProvRoot) {
+    Get-ChildItem $evtProvRoot -ErrorAction SilentlyContinue | ForEach-Object {
+        $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+        if ($p.'(default)' -imatch "VMware" -or $p.MessageFileName -imatch "VMware") {
+            Remove-Item $_.PSPath -Recurse -Force -ErrorAction SilentlyContinue
+            Write-Ok "Removed event provider: $($p.'(default)')"
+        }
+    }
+}
+
 Write-Step "Firewall — removing VMware rules"
 Get-NetFirewallRule -ErrorAction SilentlyContinue |
     Where-Object { $_.DisplayName -imatch "VMware" } |
@@ -385,11 +408,13 @@ foreach ($var in @("VBOX_MSI_INSTALL_PATH","VBOX_INSTALL_PATH",
 # ─────────────────────────────────────────────────────────────────────────────
 Write-Step "WMI — hardware string verification (VMware + Apple)"
 
-$cs   = Get-CimInstance Win32_ComputerSystem  -ErrorAction SilentlyContinue
-$bios = Get-CimInstance Win32_BIOS            -ErrorAction SilentlyContinue
-$disk = Get-CimInstance Win32_DiskDrive       -ErrorAction SilentlyContinue
-$vid  = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue
-$net  = Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter=TRUE" -ErrorAction SilentlyContinue
+$cs    = Get-CimInstance Win32_ComputerSystem  -ErrorAction SilentlyContinue
+$bios  = Get-CimInstance Win32_BIOS            -ErrorAction SilentlyContinue
+$board = Get-CimInstance Win32_BaseBoard       -ErrorAction SilentlyContinue
+$disk  = Get-CimInstance Win32_DiskDrive       -ErrorAction SilentlyContinue
+$vid   = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue
+$snd   = Get-CimInstance Win32_SoundDevice     -ErrorAction SilentlyContinue
+$net   = Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter=TRUE" -ErrorAction SilentlyContinue
 
 $badStrings = "VMware|Apple Inc\.|Apple Computer"
 
@@ -404,8 +429,16 @@ if ($bios) {
     if ($bios.Manufacturer -imatch $badStrings) { Write-Warn "BIOS vendor shows VM/Apple" }
     else { Write-Ok "BIOS vendor: $($bios.Manufacturer)" }
 }
+if ($board) {
+    Write-Host "    BaseBoard    : $($board.Manufacturer)  |  Product: $($board.Product)"
+    if ($board.Manufacturer -imatch $badStrings) { Write-Warn "BaseBoard manufacturer shows VM/Apple" }
+    else { Write-Ok "BaseBoard: $($board.Manufacturer)" }
+}
 if ($disk) { $disk | ForEach-Object { Write-Host "    Disk         : $($_.Model)" } }
-if ($vid)  { $vid  | ForEach-Object { Write-Host "    GPU          : $($_.Name)  VRAM: $([math]::Round($_.AdapterRAM/1MB)) MB" } }
+if ($vid)  { $vid  | ForEach-Object { Write-Host "    GPU          : $($_.Name)  VRAM: $([math]::Round($_.AdapterRAM/1MB)) MB" }
+             if (($vid | Where-Object Name -imatch "VMware|SVGA")) { Write-Warn "GPU still VMware" } }
+if ($snd)  { $snd  | ForEach-Object { Write-Host "    Audio        : $($_.Name)" }
+             if (($snd | Where-Object Name -imatch "VMware")) { Write-Warn "Audio device still VMware" } }
 if ($net)  { $net  | ForEach-Object { Write-Host "    NIC          : $($_.Name)  MAC: $($_.MACAddress)" } }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -417,6 +450,12 @@ foreach ($r in $defaultRoutes) {
     if ($r.NextHop -match "^192\.168\.(1|2|131|254)\.2$") {
         Write-Warn "Default gateway $($r.NextHop) is a VMware NAT tell — switch to Bridged"
     } elseif ($r.NextHop -and $r.NextHop -ne "0.0.0.0") { Write-Ok "Gateway: $($r.NextHop)" }
+}
+
+$dnsSuffix = (Get-DnsClient -ErrorAction SilentlyContinue).ConnectionSpecificSuffix |
+             Where-Object { $_ -match "localdomain|vmware" }
+if ($dnsSuffix) {
+    Write-Warn "DNS suffix '$dnsSuffix' may indicate VM — change to 'home.lan' or similar"
 }
 
 Write-Step "Computer name — checking for VM/sandbox patterns"
@@ -527,25 +566,51 @@ if ($found) {
 }
 
 Write-Step "User artifacts — generating realistic user activity"
-$docs = [Environment]::GetFolderPath("MyDocuments")
+$docs    = [Environment]::GetFolderPath("MyDocuments")
 $desktop = [Environment]::GetFolderPath("Desktop")
+$pics    = [Environment]::GetFolderPath("MyPictures")
+$music   = [Environment]::GetFolderPath("MyMusic")
 $rng = New-Object System.Random
 $fakeFiles = @(
-    @{ Path="$docs\budget_2024.xlsx"; Age=14 }
-    @{ Path="$docs\notes.txt"; Age=3 }
-    @{ Path="$docs\work_report_Q1.docx"; Age=30 }
-    @{ Path="$desktop\TODO.txt"; Age=1 }
+    @{ Path="$docs\budget_2024.xlsx";          Age=14 }
+    @{ Path="$docs\notes.txt";                 Age=3  }
+    @{ Path="$docs\work_report_Q1.docx";       Age=30 }
+    @{ Path="$docs\tax_return_2023.pdf.lnk";   Age=90 }
+    @{ Path="$desktop\TODO.txt";               Age=1  }
+    @{ Path="$desktop\Shortcut to Chrome.lnk"; Age=45 }
+    @{ Path="$pics\IMG_20231005_$($rng.Next(1000,9999)).jpg"; Age=120 }
+    @{ Path="$music\playlist.wpl";             Age=200 }
 )
 foreach ($f in $fakeFiles) {
     if (-not (Test-Path $f.Path)) {
         New-Item -Path $f.Path -ItemType File -Force | Out-Null
-        $ts = (Get-Date).AddDays(-$f.Age)
+        $ts = (Get-Date).AddDays(-$f.Age).AddHours(-$rng.Next(0,23))
         try {
             $item = Get-Item $f.Path
-            $item.LastWriteTime = $ts; $item.CreationTime = $ts
+            $item.LastWriteTime  = $ts
+            $item.CreationTime   = $ts.AddDays(-$rng.Next(0,5))
+            $item.LastAccessTime = (Get-Date).AddHours(-$rng.Next(1,72))
             Write-Ok "Created: $($f.Path)"
-        } catch { }
+        } catch { Write-Skip "Could not set timestamp: $($f.Path)" }
     } else { Write-Skip "Exists: $($f.Path)" }
+}
+
+$recentDir = "$env:APPDATA\Microsoft\Windows\Recent"
+$wsh = New-Object -ComObject WScript.Shell -ErrorAction SilentlyContinue
+if ($wsh) {
+    foreach ($f in $fakeFiles) {
+        $leaf = [System.IO.Path]::GetFileName($f.Path)
+        if ($leaf -like "*.lnk") { continue }
+        $lnkPath = Join-Path $recentDir ($leaf + ".lnk")
+        if (-not (Test-Path $lnkPath)) {
+            try {
+                $lnk = $wsh.CreateShortcut($lnkPath)
+                $lnk.TargetPath = $f.Path
+                $lnk.Save()
+                Write-Ok "Recent MRU: $leaf"
+            } catch { }
+        }
+    }
 }
 
 Write-Step "Browser profiles — creating minimal profile stubs"
@@ -570,7 +635,8 @@ $existingRun = @((Get-ItemProperty $runKey -ErrorAction SilentlyContinue).PSObje
 if ($existingRun.Count -lt 2) {
     Set-ItemProperty $runKey "OneDrive" "$env:LOCALAPPDATA\Microsoft\OneDrive\OneDrive.exe /background" -Force
     Set-ItemProperty $runKey "Discord"  "$env:LOCALAPPDATA\Discord\Update.exe --processStart Discord.exe" -Force
-    Write-Ok "Added realistic startup entries"
+    Set-ItemProperty $runKey "Spotify"  "$env:APPDATA\Spotify\Spotify.exe --autostart" -Force
+    Write-Ok "Added realistic startup entries (OneDrive, Discord, Spotify)"
 } else { Write-Ok "Run key already has $($existingRun.Count) entries" }
 
 Write-Step "Mouse activity — installing cursor-jitter scheduled task"

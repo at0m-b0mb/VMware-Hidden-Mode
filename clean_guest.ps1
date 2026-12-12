@@ -542,24 +542,27 @@ foreach ($var in @("VBOX_MSI_INSTALL_PATH","VBOX_INSTALL_PATH",
 # ─────────────────────────────────────────────────────────────────────────────
 Write-Step "WMI — hardware string verification"
 
-$cs   = Get-WmiObject Win32_ComputerSystem   -ErrorAction SilentlyContinue
-$bios = Get-WmiObject Win32_BIOS             -ErrorAction SilentlyContinue
-$disk = Get-WmiObject Win32_DiskDrive        -ErrorAction SilentlyContinue
-$vid  = Get-WmiObject Win32_VideoController  -ErrorAction SilentlyContinue
-$snd  = Get-WmiObject Win32_SoundDevice      -ErrorAction SilentlyContinue
-$net  = Get-WmiObject Win32_NetworkAdapter -Filter "PhysicalAdapter=TRUE" -ErrorAction SilentlyContinue
+$cs    = Get-WmiObject Win32_ComputerSystem   -ErrorAction SilentlyContinue
+$bios  = Get-WmiObject Win32_BIOS             -ErrorAction SilentlyContinue
+$board = Get-WmiObject Win32_BaseBoard        -ErrorAction SilentlyContinue
+$disk  = Get-WmiObject Win32_DiskDrive        -ErrorAction SilentlyContinue
+$vid   = Get-WmiObject Win32_VideoController  -ErrorAction SilentlyContinue
+$snd   = Get-WmiObject Win32_SoundDevice      -ErrorAction SilentlyContinue
+$net   = Get-WmiObject Win32_NetworkAdapter -Filter "PhysicalAdapter=TRUE" -ErrorAction SilentlyContinue
 
-if ($cs)   { Write-Host "    Manufacturer  : $($cs.Manufacturer)  |  Model: $($cs.Model)"
-             if ($cs.Manufacturer -imatch "VMware") { Write-Warn "Still VMware — SMBIOS.reflectHost=TRUE needed in VMX" } }
-if ($bios) { Write-Host "    BIOS Vendor   : $($bios.Manufacturer)  |  Ver: $($bios.SMBIOSBIOSVersion)"
-             if ($bios.Manufacturer -imatch "VMware|Phoenix") { Write-Warn "BIOS vendor looks like VM" } }
-if ($disk) { $disk | ForEach-Object { Write-Host "    Disk          : $($_.Model)" }
-             if (($disk | Where-Object Model -imatch "VMware")) { Write-Warn "Disk model still VMware — check SCSI enum" } }
-if ($vid)  { $vid  | ForEach-Object { Write-Host "    GPU           : $($_.Name)  VRAM: $([math]::Round($_.AdapterRAM/1MB)) MB" }
-             if (($vid | Where-Object Name -imatch "VMware|SVGA")) { Write-Warn "GPU still VMware" } }
-if ($snd)  { $snd  | ForEach-Object { Write-Host "    Audio         : $($_.Name)" }
-             if (($snd | Where-Object Name -imatch "VMware")) { Write-Warn "Audio device still VMware" } }
-if ($net)  { $net  | ForEach-Object { Write-Host "    NIC           : $($_.Name)  MAC: $($_.MACAddress)" } }
+if ($cs)    { Write-Host "    Manufacturer  : $($cs.Manufacturer)  |  Model: $($cs.Model)"
+              if ($cs.Manufacturer -imatch "VMware") { Write-Warn "Still VMware — SMBIOS.reflectHost=TRUE needed in VMX" } }
+if ($bios)  { Write-Host "    BIOS Vendor   : $($bios.Manufacturer)  |  Ver: $($bios.SMBIOSBIOSVersion)"
+              if ($bios.Manufacturer -imatch "VMware|Phoenix") { Write-Warn "BIOS vendor looks like VM" } }
+if ($board) { Write-Host "    BaseBoard     : $($board.Manufacturer)  |  Product: $($board.Product)"
+              if ($board.Manufacturer -imatch "VMware|Intel Corp") { Write-Warn "BaseBoard manufacturer looks like VM — SMBIOS.reflectHost should fix on reboot" } }
+if ($disk)  { $disk | ForEach-Object { Write-Host "    Disk          : $($_.Model)" }
+              if (($disk | Where-Object Model -imatch "VMware")) { Write-Warn "Disk model still VMware — check SCSI enum" } }
+if ($vid)   { $vid  | ForEach-Object { Write-Host "    GPU           : $($_.Name)  VRAM: $([math]::Round($_.AdapterRAM/1MB)) MB" }
+              if (($vid | Where-Object Name -imatch "VMware|SVGA")) { Write-Warn "GPU still VMware" } }
+if ($snd)   { $snd  | ForEach-Object { Write-Host "    Audio         : $($_.Name)" }
+              if (($snd | Where-Object Name -imatch "VMware")) { Write-Warn "Audio device still VMware" } }
+if ($net)   { $net  | ForEach-Object { Write-Host "    NIC           : $($_.Name)  MAC: $($_.MACAddress)" } }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -929,6 +932,7 @@ Write-Host @"
   WMI check (Admin PS):
     Get-WmiObject Win32_ComputerSystem  | Select Manufacturer,Model
     Get-WmiObject Win32_BIOS            | Select Manufacturer,SMBIOSBIOSVersion
+    Get-WmiObject Win32_BaseBoard       | Select Manufacturer,Product
     Get-WmiObject Win32_DiskDrive       | Select Model,Size
     Get-WmiObject Win32_VideoController | Select Name,AdapterRAM
     Get-WmiObject Win32_SoundDevice     | Select Name
