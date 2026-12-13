@@ -600,7 +600,7 @@ $fakeFiles = @(
     @{ Path="$docs\tax_return_$($yr-1).pdf.lnk"; Age=90 }
     @{ Path="$desktop\TODO.txt";               Age=1  }
     @{ Path="$desktop\Shortcut to Chrome.lnk"; Age=45 }
-    @{ Path="$pics\IMG_$($yr)0$($rng.Next(1,12).ToString('D2'))$($rng.Next(1,28).ToString('D2'))_$($rng.Next(1000,9999)).jpg"; Age=120 }
+    @{ Path="$pics\IMG_$($yr)0$($rng.Next(1,13).ToString('D2'))$($rng.Next(1,29).ToString('D2'))_$($rng.Next(1000,9999)).jpg"; Age=120 }
     @{ Path="$music\playlist.wpl";             Age=200 }
 )
 foreach ($f in $fakeFiles) {

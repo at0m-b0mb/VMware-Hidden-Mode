@@ -156,6 +156,7 @@ VMX_STEALTH: dict[str, str] = {
     "isolation.tools.setGUIOptions.enable": "FALSE",
     "isolation.tools.hgfs.disable":         "TRUE",
     "isolation.tools.autoInstall.disable":  "TRUE",
+    "isolation.tools.getCreds.disable":     "TRUE",
 
     # ── TIER 13 : VMware log files ────────────────────────────────────────────
     "logging": "FALSE",
@@ -163,6 +164,7 @@ VMX_STEALTH: dict[str, str] = {
     # ── Miscellaneous ─────────────────────────────────────────────────────────
     "mce.enable":           "TRUE",   # MCE present on real bare-metal
     "tools.upgrade.policy": "manual",
+    "tools.remindInstall":  "FALSE",
 }
 
 # ── Aggressive-mode extras (--aggressive) ─────────────────────────────────────
@@ -415,9 +417,11 @@ def scan_vmx(vmx_path: Path, as_json: bool = False) -> int:
     chk("Paste pipe disabled",       "isolation.tools.paste.disable",        "TRUE")
     chk("HGFS pipe disabled",        "isolation.tools.hgfs.disable",         "TRUE")
     chk("Auto-install disabled",     "isolation.tools.autoInstall.disable",  "TRUE")
+    chk("GetCreds pipe disabled",    "isolation.tools.getCreds.disable",     "TRUE")
     chk("GUI options disabled",      "isolation.tools.setGUIOptions.enable", "FALSE")
     chk("MCE enabled",               "mce.enable",                           "TRUE")
     chk("Tools upgrade manual",      "tools.upgrade.policy",                 "manual")
+    chk("Tools install reminder off","tools.remindInstall",                  "FALSE")
 
     # MAC address check
     mac_clean = True

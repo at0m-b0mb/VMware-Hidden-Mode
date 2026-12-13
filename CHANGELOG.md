@@ -4,6 +4,22 @@ All notable changes to **VMware Hidden Mode** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `isolation.tools.getCreds.disable` stealth setting — blocks the GetCreds
+  named-pipe RPC channel that malware probes for VMware host communication.
+- `tools.remindInstall` stealth setting — suppresses the VMware Tools install
+  reminder popup (a visible VM indicator).
+- Scan checks for both new settings in `--scan` / `--json` mode.
+- CI: version consistency check ensures both Python scripts stay in sync.
+- CI: stealth-setting parity check ensures Intel and ARM scripts have identical
+  VMX_STEALTH and VMX_AGGRESSIVE dictionaries.
+
+### Fixed
+- Fake-file month/day off-by-one: `Random.Next(1,12)` excluded December and
+  `Random.Next(1,28)` excluded the 28th (both guest cleaner scripts).
+
 ## [1.1.0] — 2026-12-12
 
 ### Added

@@ -58,3 +58,34 @@ jobs:
                       print(f'FAIL: {f}: {e}')
                       sys.exit(1)
           "
+
+      - name: Verify version consistency
+        run: |
+          v1=$(python -c "import vmstealth; print(vmstealth.__version__)")
+          v2=$(python -c "import vmstealth_fusion_arm; print(vmstealth_fusion_arm.__version__)")
+          if [ "$v1" != "$v2" ]; then
+            echo "FAIL: version mismatch: vmstealth=$v1 vs vmstealth_fusion_arm=$v2"
+            exit 1
+          fi
+          echo "OK: both scripts at version $v1"
+
+      - name: Verify stealth setting parity
+        run: |
+          python -c "
+          import vmstealth, vmstealth_fusion_arm, sys
+          s1 = set(vmstealth.VMX_STEALTH.keys())
+          s2 = set(vmstealth_fusion_arm.VMX_STEALTH.keys())
+          if s1 != s2:
+              only1 = s1 - s2
+              only2 = s2 - s1
+              if only1: print(f'Only in vmstealth.py: {only1}')
+              if only2: print(f'Only in vmstealth_fusion_arm.py: {only2}')
+              sys.exit(1)
+          print(f'OK: {len(s1)} stealth settings in sync')
+          a1 = set(vmstealth.VMX_AGGRESSIVE.keys())
+          a2 = set(vmstealth_fusion_arm.VMX_AGGRESSIVE.keys())
+          if a1 != a2:
+              print(f'Aggressive mismatch: {a1 ^ a2}')
+              sys.exit(1)
+          print(f'OK: {len(a1)} aggressive settings in sync')
+          "
