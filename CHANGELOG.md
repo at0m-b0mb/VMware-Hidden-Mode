@@ -11,14 +11,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   named-pipe RPC channel that malware probes for VMware host communication.
 - `tools.remindInstall` stealth setting — suppresses the VMware Tools install
   reminder popup (a visible VM indicator).
-- Scan checks for both new settings in `--scan` / `--json` mode.
+- `isolation.tools.unity.disable` stealth setting — blocks Unity mode
+  (seamless Windows) named pipes that malware enumerates.
+- `isolation.tools.vmxDnDVersionGet.disable` and
+  `isolation.tools.guestDnDVersionSet.disable` — block the drag-and-drop
+  version named-pipe channels.
+- `isolation.tools.vixMessage.disable` stealth setting — blocks the VIX API
+  messaging channel used by host-to-guest SDK communication.
+- `tools.guestlib.enableHostInfo` stealth setting — prevents guest programs
+  from querying host CPU/memory stats via the VMware GuestLib API.
+- Scan checks for all new settings in `--scan` / `--json` mode (48 total).
+- Guest WMI verification now checks `Win32_PointingDevice` for the VMware
+  Pointing Device string (a known al-khaser detection vector).
+- Guest WMI verification now checks `Win32_Fan` — absence of cooling devices
+  is an al-khaser VM detection vector (advisory warning).
 - CI: version consistency check ensures both Python scripts stay in sync.
 - CI: stealth-setting parity check ensures Intel and ARM scripts have identical
   VMX_STEALTH and VMX_AGGRESSIVE dictionaries.
 
 ### Fixed
-- Fake-file month/day off-by-one: `Random.Next(1,12)` excluded December and
-  `Random.Next(1,28)` excluded the 28th (both guest cleaner scripts).
+- MAC patcher now updates `generatedAddress` to the new randomised MAC so the
+  old VMware OUI no longer leaks through auto-generated MAC metadata (both
+  Python scripts).
+- NIC rename now checks `$?` and warns on failure (e.g. when the target name is
+  already taken) instead of falsely reporting success (both guest scripts).
+- Chrome Preferences stub written with `WriteAllText` (no BOM) instead of
+  `Set-Content -Encoding UTF8`, which adds a BOM in PowerShell 5.1.
+- ARM guest cleaner firewall section now also checks the firewall rule
+  `Description` for "VMware", matching the x64 script.
+- ARM guest cleaner GPU section now sets `HardwareInformation.DacType` to
+  "Internal", matching the x64 script.
+- Fake-file `Random.Next()` off-by-one in image number, hour offset,
+  creation-day offset, and last-access offset (exclusive upper bound);
+  month/day were fixed in the previous round.
 
 ## [1.1.0] — 2026-12-12
 

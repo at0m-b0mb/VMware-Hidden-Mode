@@ -144,6 +144,10 @@ VMX_STEALTH: dict[str, str] = {
     "isolation.tools.hgfs.disable":         "TRUE",
     "isolation.tools.autoInstall.disable":  "TRUE",
     "isolation.tools.getCreds.disable":     "TRUE",
+    "isolation.tools.unity.disable":        "TRUE",
+    "isolation.tools.vmxDnDVersionGet.disable":  "TRUE",
+    "isolation.tools.guestDnDVersionSet.disable": "TRUE",
+    "isolation.tools.vixMessage.disable":          "TRUE",
 
     # ── TIER 13 : VMware log files ────────────────────────────────────────────
     # VMware writes vmware.log / vmware-N.log next to the VMX.
@@ -154,6 +158,7 @@ VMX_STEALTH: dict[str, str] = {
     "mce.enable":            "TRUE",   # MCE should be present on bare metal
     "tools.upgrade.policy":  "manual",
     "tools.remindInstall":   "FALSE",
+    "tools.guestlib.enableHostInfo": "FALSE",
 }
 
 # ── Aggressive-mode extras ────────────────────────────────────────────────────
@@ -290,6 +295,10 @@ def patch_vmx(vmx_path: Path, aggressive: bool = False, force: bool = False,
                 updated[at_idx] = at_line
             else:
                 appended.append(at_line)
+            ga_key = f"{adapter}.generatedAddress".lower()
+            ga_idx = key_idx.get(ga_key)
+            if ga_idx is not None:
+                updated[ga_idx] = f'{adapter}.generatedAddress = "{new_mac}"'
         else:
             print(f"  [ok] {adapter}: {old_mac}  (non-VMware OUI)")
     if not found:
@@ -380,10 +389,15 @@ def scan_vmx(vmx_path: Path, as_json: bool = False) -> int:
     chk("HGFS pipe disabled",          "isolation.tools.hgfs.disable",         "TRUE")
     chk("Auto-install disabled",       "isolation.tools.autoInstall.disable",  "TRUE")
     chk("GetCreds pipe disabled",      "isolation.tools.getCreds.disable",     "TRUE")
+    chk("Unity mode disabled",         "isolation.tools.unity.disable",        "TRUE")
+    chk("DnD version query disabled",  "isolation.tools.vmxDnDVersionGet.disable",  "TRUE")
+    chk("DnD version set disabled",    "isolation.tools.guestDnDVersionSet.disable", "TRUE")
+    chk("VIX message pipe disabled",   "isolation.tools.vixMessage.disable",        "TRUE")
     chk("GUI options disabled",        "isolation.tools.setGUIOptions.enable", "FALSE")
     chk("MCE enabled",                 "mce.enable",                           "TRUE")
     chk("Tools upgrade manual",        "tools.upgrade.policy",                 "manual")
     chk("Tools install reminder off",  "tools.remindInstall",                  "FALSE")
+    chk("GuestLib host info off",      "tools.guestlib.enableHostInfo",        "FALSE")
 
     # MAC check
     mac_clean = True

@@ -315,7 +315,8 @@ Get-NetAdapter -ErrorAction SilentlyContinue |
     ForEach-Object {
         $newName = if ($nicIdx -eq 0) { "Ethernet" } else { "Ethernet $($nicIdx + 1)" }
         Rename-NetAdapter -Name $_.Name -NewName $newName -ErrorAction SilentlyContinue
-        Write-Ok "Renamed adapter: '$($_.Name)'  →  $newName"
+        if ($?) { Write-Ok "Renamed adapter: '$($_.Name)'  →  $newName" }
+        else    { Write-Warn "Could not rename '$($_.Name)' to '$newName' — name may already exist" }
         $nicIdx++
     }
 
@@ -582,6 +583,12 @@ if ($vid)   { $vid  | ForEach-Object { Write-Host "    GPU           : $($_.Name
 if ($snd)   { $snd  | ForEach-Object { Write-Host "    Audio         : $($_.Name)" }
               if (($snd | Where-Object Name -imatch "VMware")) { Write-Warn "Audio device still VMware" } }
 if ($net)   { $net  | ForEach-Object { Write-Host "    NIC           : $($_.Name)  MAC: $($_.MACAddress)" } }
+$ptr = Get-CimInstance Win32_PointingDevice -ErrorAction SilentlyContinue
+if ($ptr)   { $ptr | ForEach-Object { Write-Host "    Pointing      : $($_.Name)" }
+              if (($ptr | Where-Object Name -imatch "VMware")) { Write-Warn "Pointing device still VMware — rename via Device Manager or driver class registry" } }
+$fans = @(Get-CimInstance Win32_Fan -ErrorAction SilentlyContinue)
+if ($fans.Count -eq 0) { Write-Warn "No Win32_Fan instances — al-khaser and similar use absence of cooling devices as a VM tell" }
+else                    { Write-Ok "Fan devices present ($($fans.Count))" }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -817,18 +824,18 @@ $fakeFiles = @(
     @{ Path = "$docs\tax_return_$($yr-1).pdf.lnk"; Age = 90 }
     @{ Path = "$desktop\TODO.txt";               Age = 1  }
     @{ Path = "$desktop\Shortcut to Chrome.lnk"; Age = 45 }
-    @{ Path = "$pics\IMG_$($yr)0$($rng.Next(1,13).ToString('D2'))$($rng.Next(1,29).ToString('D2'))_$($rng.Next(1000,9999)).jpg"; Age = 120 }
+    @{ Path = "$pics\IMG_$($yr)0$($rng.Next(1,13).ToString('D2'))$($rng.Next(1,29).ToString('D2'))_$($rng.Next(1000,10000)).jpg"; Age = 120 }
     @{ Path = "$music\playlist.wpl";             Age = 200 }
 )
 foreach ($f in $fakeFiles) {
     if (-not (Test-Path $f.Path)) {
         New-Item -Path $f.Path -ItemType File -Force | Out-Null
-        $ts = (Get-Date).AddDays(-$f.Age).AddHours(-$rng.Next(0,23))
+        $ts = (Get-Date).AddDays(-$f.Age).AddHours(-$rng.Next(0,24))
         try {
             $item = Get-Item $f.Path
             $item.LastWriteTime  = $ts
-            $item.CreationTime   = $ts.AddDays(-$rng.Next(0,5))
-            $item.LastAccessTime = (Get-Date).AddHours(-$rng.Next(1,72))
+            $item.CreationTime   = $ts.AddDays(-$rng.Next(0,6))
+            $item.LastAccessTime = (Get-Date).AddHours(-$rng.Next(1,73))
             Write-Ok "Created: $($f.Path)"
         } catch { Write-Skip "Could not set timestamp: $($f.Path)" }
     } else { Write-Skip "Exists: $($f.Path)" }
@@ -866,7 +873,7 @@ $chromeDir = "$env:LOCALAPPDATA\Google\Chrome\User Data\Default"
 if (-not (Test-Path $chromeDir)) {
     New-Item $chromeDir -ItemType Directory -Force | Out-Null
     $prefs = '{"browser":{"last_known_google_url":"https://www.google.com/","last_prompted_google_url":"https://www.google.com/"},"profile":{"name":"Default"},"session":{"restore_on_startup":1}}'
-    Set-Content "$chromeDir\Preferences" $prefs -Encoding UTF8
+    [System.IO.File]::WriteAllText("$chromeDir\Preferences", $prefs)
     Write-Ok "Created Chrome profile stub"
 } else { Write-Skip "Chrome profile already exists" }
 
