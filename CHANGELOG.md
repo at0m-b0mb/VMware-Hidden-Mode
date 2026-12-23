@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-23
+
 ### Added
 - `isolation.tools.getCreds.disable` stealth setting — blocks the GetCreds
   named-pipe RPC channel that malware probes for VMware host communication.
@@ -132,5 +134,6 @@ profile (0/36 → 33/36 stealth checks passing after patch).
 - ARM64 architecture code (`Win32_Processor.Architecture = 12`) remains visible
   to native ARM64 processes and cannot be masked from inside the guest.
 
+[1.2.0]: https://github.com/at0m-b0mb/VMware-Hidden-Mode/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/at0m-b0mb/VMware-Hidden-Mode/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/at0m-b0mb/VMware-Hidden-Mode/releases/tag/v1.0.0
