@@ -271,11 +271,12 @@ def patch_vmx(vmx_path: Path, aggressive: bool = False, force: bool = False,
     lines    = original.splitlines()
 
     backup = vmx_path.with_suffix(".vmx.bak")
-    if not backup.exists():
-        backup.write_text(original, encoding="utf-8")
-        print(f"  Backup : {backup}")
-    else:
-        print(f"  Backup : already exists — skipping")
+    if not dry_run:
+        if not backup.exists():
+            backup.write_text(original, encoding="utf-8")
+            print(f"  Backup : {backup}")
+        else:
+            print(f"  Backup : already exists — skipping")
 
     # Build case-insensitive key → line-index map
     key_idx: dict[str, int] = {}

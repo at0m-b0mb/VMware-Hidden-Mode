@@ -89,3 +89,6 @@ jobs:
               sys.exit(1)
           print(f'OK: {len(a1)} aggressive settings in sync')
           "
+
+      - name: Run unit tests
+        run: python -m unittest test_vmstealth -v

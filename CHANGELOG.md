@@ -25,11 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Pointing Device string (a known al-khaser detection vector).
 - Guest WMI verification now checks `Win32_Fan` — absence of cooling devices
   is an al-khaser VM detection vector (advisory warning).
+- `test_vmstealth.py` — a standard-library `unittest` suite (26 tests, zero
+  dependencies) covering patch/scan/restore logic, MAC randomisation, the
+  `generatedAddress` regression, dry-run safety, edge cases (CRLF, duplicate
+  keys, multi-NIC), ARM bundle resolution, and Intel/ARM parity.
 - CI: version consistency check ensures both Python scripts stay in sync.
 - CI: stealth-setting parity check ensures Intel and ARM scripts have identical
   VMX_STEALTH and VMX_AGGRESSIVE dictionaries.
+- CI: runs the unit-test suite on every push and pull request.
 
 ### Fixed
+- `--dry-run` no longer writes a `.vmx.bak` backup — it now modifies nothing on
+  disk, as documented (both Python scripts).
 - MAC patcher now updates `generatedAddress` to the new randomised MAC so the
   old VMware OUI no longer leaks through auto-generated MAC metadata (both
   Python scripts).

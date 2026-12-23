@@ -242,8 +242,9 @@ VMware-Hidden-Mode/
 ├── vmstealth_fusion_arm.py    # Host VMX patcher — Apple Silicon
 ├── clean_guest.ps1            # Guest cleaner — Windows x64  (37 sections)
 ├── clean_guest_arm.ps1        # Guest cleaner — Windows ARM64
+├── test_vmstealth.py          # Unit tests (stdlib unittest, zero deps)
 ├── .editorconfig              # Editor formatting rules (UTF-8 BOM for .ps1)
-├── .github/workflows/ci.yml  # CI: compile check + BOM validation
+├── .github/workflows/ci.yml  # CI: compile, BOM, parity + unit tests
 ├── assets/                    # branding + diagrams
 ├── docs/index.html            # GitHub Pages site
 ├── CHANGELOG.md
@@ -258,6 +259,12 @@ VMware-Hidden-Mode/
 Found a detection vector the suite misses, or a check that reports a false "clean"? Open an
 [issue](https://github.com/at0m-b0mb/VMware-Hidden-Mode/issues) with your VMware product +
 version, guest OS + architecture, and the specific check involved. PRs welcome.
+
+Run the test suite before sending a PR (no dependencies, needs only Python 3.9+):
+
+```bash
+python3 -m unittest test_vmstealth -v
+```
 
 ## License
 
